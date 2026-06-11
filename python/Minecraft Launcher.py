@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 import os
 import sys
 import json
@@ -12,9 +11,8 @@ from pathlib import Path
 from urllib.request import urlretrieve, urlopen, Request
 from urllib.error import URLError
 import hashlib
-from concurrent.futures import ThreadPoolExecutor, as_completed, wait
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import threading
-import time
 
 BASE_DIR = Path.cwd() / "minecraft_instances"
 JAVA_BASE_DIR = Path.cwd() / "java_runtimes"
@@ -57,10 +55,10 @@ def download_file(url, dest_path, desc="Downloading", skip_existing=True):
             with urlopen(head_req) as resp:
                 expected_size = int(resp.headers.get('Content-Length', 0))
             if expected_size > 0 and dest_path.stat().st_size == expected_size:
-                print(f"\r{desc}: already exists (size matches) → skipped")
+                print(f"\r{desc}: already exists (size matches) -> skipped")
                 return
         except Exception:
-            print(f"\r{desc}: already exists → skipped")
+            print(f"\r{desc}: already exists -> skipped")
             return
 
     class Progress:
@@ -303,7 +301,6 @@ def download_assets(version_json, assets_dir):
         index_data = json.load(f)
 
     objects = index_data["objects"]
-    total = len(objects)
     missing = []
     for name, info in objects.items():
         hash_val = info["hash"]
@@ -336,42 +333,50 @@ def launch_minecraft(version_id, java_exe, game_dir, client_jar, libraries_dir, 
     classpath_entries.extend(libs)
     classpath = os.pathsep.join(str(p) for p in classpath_entries)
 
-    main_class = version_json.get("mainClass", "net.minecraft.client.main.Main")
+    main_class = version_json.get("mainClass", "net.minecraft.client.Minecraft")
 
-    jvm_args = []
-    for arg in version_json.get("arguments", {}).get("jvm", []):
-        if isinstance(arg, dict):
-            continue
-        jvm_args.append(arg.replace("${natives_directory}", str(natives_dir))
-                         .replace("${launcher_name}", "Pluto-Craft-Simple")
-                         .replace("${launcher_version}", "1.0")
-                         .replace("${classpath}", classpath)
-                         .replace("${library_directory}", str(libraries_dir)))
+    if "arguments" in version_json:
+        jvm_args = []
+        for arg in version_json["arguments"].get("jvm", []):
+            if isinstance(arg, dict):
+                continue
+            jvm_args.append(arg.replace("${natives_directory}", str(natives_dir))
+                             .replace("${launcher_name}", "Pluto-Craft-Simple")
+                             .replace("${launcher_version}", "1.0")
+                             .replace("${classpath}", classpath)
+                             .replace("${library_directory}", str(libraries_dir)))
+    else:
+        jvm_args = [
+            f"-Djava.library.path={natives_dir}",
+            "-cp", classpath
+        ]
 
-    game_args = []
-    for arg in version_json.get("arguments", {}).get("game", []):
-        if isinstance(arg, dict):
-            continue
-        game_args.append(arg.replace("${version_name}", version_id)
-                         .replace("${assets_root}", str(game_dir / "assets"))
-                         .replace("${game_directory}", str(game_dir))
-                         .replace("${assets_index_name}", version_json["assetIndex"]["id"])
-                         .replace("${version_type}", version_json.get("type", "release"))
-                         .replace("${auth_player_name}", "Player")
-                         .replace("${auth_uuid}", "00000000-0000-0000-0000-000000000000")
-                         .replace("${auth_access_token}", "0")
-                         .replace("${user_type}", "legacy")
-                         .replace("${user_properties}", "{}"))
-
-    if not game_args:
+    if "arguments" in version_json:
+        game_args = []
+        for arg in version_json["arguments"].get("game", []):
+            if isinstance(arg, dict):
+                continue
+            game_args.append(arg.replace("${version_name}", version_id)
+                             .replace("${assets_root}", str(game_dir / "assets"))
+                             .replace("${game_directory}", str(game_dir))
+                             .replace("${assets_index_name}", version_json.get("assetIndex", {}).get("id", "legacy"))
+                             .replace("${version_type}", version_json.get("type", "release"))
+                             .replace("${auth_player_name}", "Player")
+                             .replace("${auth_uuid}", "00000000-0000-0000-0000-000000000000")
+                             .replace("${auth_access_token}", "0")
+                             .replace("${user_type}", "legacy")
+                             .replace("${user_properties}", "{}"))
+    else:
         game_args = [
-            "--version", version_id,
+            "--username", "Player",
+            "--session", "0",
             "--gameDir", str(game_dir),
             "--assetsDir", str(game_dir / "assets"),
-            "--assetIndex", version_json["assetIndex"]["id"],
+            "--assetIndex", version_json.get("assetIndex", {}).get("id", "legacy"),
+            "--version", version_id,
             "--accessToken", "0",
             "--userProperties", "{}",
-            "--username", "Player"
+            "--userType", "legacy"
         ]
 
     command = [str(java_exe)] + jvm_args + [main_class] + game_args
